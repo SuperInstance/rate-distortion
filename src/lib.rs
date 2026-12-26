@@ -5,17 +5,22 @@
 //! Includes distortion measures (Hamming, squared error), Blahut-Arimoto
 //! algorithm for R(D), and Lloyd-Max quantizer design.
 
-pub mod distortion;
-pub mod blahut_arimoto;
-pub mod quantizer;
-pub mod lloyd_max;
-pub mod bounds;
+/// The README examples are compiled and run as doc tests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
 
-pub use distortion::{hamming_distance, squared_error, DistortionMeasure};
-pub use blahut_arimoto::blahut_arimoto;
-pub use quantizer::{ScalarQuantizer, quantize, dequantize};
-pub use lloyd_max::lloyd_max;
+pub mod blahut_arimoto;
+pub mod bounds;
+pub mod distortion;
+pub mod lloyd_max;
+pub mod quantizer;
+
+pub use blahut_arimoto::{blahut_arimoto, channel_information, rate_distortion_function, RdPoint};
 pub use bounds::{rate_distortion_lower_bound, rate_distortion_upper_bound};
+pub use distortion::{hamming_distance, squared_error, DistortionMeasure};
+pub use lloyd_max::lloyd_max;
+pub use quantizer::{dequantize, quantize, ScalarQuantizer};
 
 #[cfg(test)]
 mod tests {
@@ -56,9 +61,11 @@ mod tests {
         struct Hamming;
         impl DistortionMeasure for Hamming {
             fn measure(&self, x: &[f64], y: &[f64]) -> f64 {
-                x.iter().zip(y.iter())
+                x.iter()
+                    .zip(y.iter())
                     .map(|(a, b)| if (a - b).abs() > 0.5 { 1.0 } else { 0.0 })
-                    .sum::<f64>() / x.len() as f64
+                    .sum::<f64>()
+                    / x.len() as f64
             }
         }
         let h = Hamming;
@@ -71,11 +78,8 @@ mod tests {
     fn test_blahut_arimoto_bsc() {
         // Binary symmetric channel with crossover 0.1
         let px = vec![0.5, 0.5];
-        let channel = vec![
-            vec![0.9, 0.1],
-            vec![0.1, 0.9],
-        ];
-        let (rate, distortion) = blahut_arimoto(&px, &channel, 100);
+        let channel = vec![vec![0.9, 0.1], vec![0.1, 0.9]];
+        let (rate, distortion) = channel_information(&px, &channel).unwrap();
         assert!(rate > 0.0);
         assert!(distortion >= 0.0);
     }
@@ -83,11 +87,8 @@ mod tests {
     #[test]
     fn test_blahut_arimoto_convergence() {
         let px = vec![0.5, 0.5];
-        let channel = vec![
-            vec![1.0, 0.0],
-            vec![0.0, 1.0],
-        ];
-        let (rate, distortion) = blahut_arimoto(&px, &channel, 50);
+        let channel = vec![vec![1.0, 0.0], vec![0.0, 1.0]];
+        let (_rate, distortion) = channel_information(&px, &channel).unwrap();
         // Perfect channel: rate should be the entropy, distortion ~ 0
         assert!((distortion - 0.0).abs() < 0.01);
     }
@@ -96,34 +97,38 @@ mod tests {
     fn test_blahut_arimoto_uniform() {
         let n = 4;
         let px = vec![1.0 / n as f64; n];
-        let channel: Vec<Vec<f64>> = (0..n).map(|i| {
-            (0..n).map(|j| if i == j { 0.8 } else { 0.2 / (n - 1) as f64 }).collect()
-        }).collect();
-        let (rate, _) = blahut_arimoto(&px, &channel, 100);
+        let channel: Vec<Vec<f64>> = (0..n)
+            .map(|i| {
+                (0..n)
+                    .map(|j| if i == j { 0.8 } else { 0.2 / (n - 1) as f64 })
+                    .collect()
+            })
+            .collect();
+        let (rate, _) = channel_information(&px, &channel).unwrap();
         assert!(rate > 0.0 && rate.is_finite());
     }
 
     // === Quantizer tests ===
     #[test]
     fn test_quantizer_basic() {
-        let q = ScalarQuantizer::uniform(4, -1.0, 1.0);
-        let idx = q.quantize(0.3);
+        let q = ScalarQuantizer::uniform(4, -1.0, 1.0).unwrap();
+        let idx = q.quantize(0.3).unwrap();
         assert!(idx < 4);
     }
 
     #[test]
     fn test_quantizer_boundaries() {
-        let q = ScalarQuantizer::uniform(2, 0.0, 1.0);
-        assert_eq!(q.quantize(0.0), 0);
-        assert_eq!(q.quantize(0.49), 0);
-        assert_eq!(q.quantize(0.51), 1);
+        let q = ScalarQuantizer::uniform(2, 0.0, 1.0).unwrap();
+        assert_eq!(q.quantize(0.0), Some(0));
+        assert_eq!(q.quantize(0.49), Some(0));
+        assert_eq!(q.quantize(0.51), Some(1));
     }
 
     #[test]
     fn test_quantizer_roundtrip_error() {
-        let q = ScalarQuantizer::uniform(8, -2.0, 2.0);
+        let q = ScalarQuantizer::uniform(8, -2.0, 2.0).unwrap();
         let x = 1.5f64;
-        let idx = q.quantize(x);
+        let idx = q.quantize(x).unwrap();
         let y = q.dequantize(idx);
         assert!((x - y).abs() < 0.5); // Error < step size
     }
@@ -133,7 +138,7 @@ mod tests {
     fn test_lloyd_max_convergence() {
         // Uniform source, 4 levels
         let samples: Vec<f64> = (0..1000).map(|i| (i as f64 / 1000.0) * 2.0 - 1.0).collect();
-        let q = lloyd_max(&samples, 4, 50);
+        let q = lloyd_max(&samples, 4, 50).unwrap();
         assert_eq!(q.num_levels(), 4);
     }
 
@@ -146,7 +151,7 @@ mod tests {
             // Crude Gaussian-ish samples
             samples.push(x * x.cos());
         }
-        let q = lloyd_max(&samples, 3, 100);
+        let q = lloyd_max(&samples, 3, 100).unwrap();
         assert_eq!(q.num_levels(), 3);
     }
 
