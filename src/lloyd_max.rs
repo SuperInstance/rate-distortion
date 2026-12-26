@@ -18,7 +18,9 @@ pub fn lloyd_max(samples: &[f64], num_levels: usize, iterations: usize) -> Scala
     // Initialize uniformly
     let step = (hi - lo) / num_levels as f64;
     let mut boundaries: Vec<f64> = (0..=num_levels).map(|i| lo + i as f64 * step).collect();
-    let mut levels: Vec<f64> = (0..num_levels).map(|i| lo + (i as f64 + 0.5) * step).collect();
+    let mut levels: Vec<f64> = (0..num_levels)
+        .map(|i| lo + (i as f64 + 0.5) * step)
+        .collect();
 
     for _ in 0..iterations {
         // Assign samples to levels

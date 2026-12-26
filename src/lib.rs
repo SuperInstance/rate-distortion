@@ -5,17 +5,17 @@
 //! Includes distortion measures (Hamming, squared error), Blahut-Arimoto
 //! algorithm for R(D), and Lloyd-Max quantizer design.
 
-pub mod distortion;
 pub mod blahut_arimoto;
-pub mod quantizer;
-pub mod lloyd_max;
 pub mod bounds;
+pub mod distortion;
+pub mod lloyd_max;
+pub mod quantizer;
 
-pub use distortion::{hamming_distance, squared_error, DistortionMeasure};
 pub use blahut_arimoto::blahut_arimoto;
-pub use quantizer::{ScalarQuantizer, quantize, dequantize};
-pub use lloyd_max::lloyd_max;
 pub use bounds::{rate_distortion_lower_bound, rate_distortion_upper_bound};
+pub use distortion::{hamming_distance, squared_error, DistortionMeasure};
+pub use lloyd_max::lloyd_max;
+pub use quantizer::{dequantize, quantize, ScalarQuantizer};
 
 #[cfg(test)]
 mod tests {
@@ -56,9 +56,11 @@ mod tests {
         struct Hamming;
         impl DistortionMeasure for Hamming {
             fn measure(&self, x: &[f64], y: &[f64]) -> f64 {
-                x.iter().zip(y.iter())
+                x.iter()
+                    .zip(y.iter())
                     .map(|(a, b)| if (a - b).abs() > 0.5 { 1.0 } else { 0.0 })
-                    .sum::<f64>() / x.len() as f64
+                    .sum::<f64>()
+                    / x.len() as f64
             }
         }
         let h = Hamming;
@@ -71,10 +73,7 @@ mod tests {
     fn test_blahut_arimoto_bsc() {
         // Binary symmetric channel with crossover 0.1
         let px = vec![0.5, 0.5];
-        let channel = vec![
-            vec![0.9, 0.1],
-            vec![0.1, 0.9],
-        ];
+        let channel = vec![vec![0.9, 0.1], vec![0.1, 0.9]];
         let (rate, distortion) = blahut_arimoto(&px, &channel, 100);
         assert!(rate > 0.0);
         assert!(distortion >= 0.0);
@@ -83,10 +82,7 @@ mod tests {
     #[test]
     fn test_blahut_arimoto_convergence() {
         let px = vec![0.5, 0.5];
-        let channel = vec![
-            vec![1.0, 0.0],
-            vec![0.0, 1.0],
-        ];
+        let channel = vec![vec![1.0, 0.0], vec![0.0, 1.0]];
         let (rate, distortion) = blahut_arimoto(&px, &channel, 50);
         // Perfect channel: rate should be the entropy, distortion ~ 0
         assert!((distortion - 0.0).abs() < 0.01);
@@ -96,9 +92,13 @@ mod tests {
     fn test_blahut_arimoto_uniform() {
         let n = 4;
         let px = vec![1.0 / n as f64; n];
-        let channel: Vec<Vec<f64>> = (0..n).map(|i| {
-            (0..n).map(|j| if i == j { 0.8 } else { 0.2 / (n - 1) as f64 }).collect()
-        }).collect();
+        let channel: Vec<Vec<f64>> = (0..n)
+            .map(|i| {
+                (0..n)
+                    .map(|j| if i == j { 0.8 } else { 0.2 / (n - 1) as f64 })
+                    .collect()
+            })
+            .collect();
         let (rate, _) = blahut_arimoto(&px, &channel, 100);
         assert!(rate > 0.0 && rate.is_finite());
     }

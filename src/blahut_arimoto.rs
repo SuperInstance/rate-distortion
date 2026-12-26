@@ -76,7 +76,8 @@ pub fn rate_distortion_function(
             s_lo = s;
         }
 
-        if rate.is_finite() && (dist - target_distortion).abs() / (target_distortion + 1e-10) < 0.01 {
+        if rate.is_finite() && (dist - target_distortion).abs() / (target_distortion + 1e-10) < 0.01
+        {
             return rate;
         }
     }
