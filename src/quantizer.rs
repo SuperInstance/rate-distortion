@@ -2,6 +2,9 @@
 //!
 //! Uniform and custom scalar quantization.
 
+/// Largest number of quantizer levels.
+pub const MAX_LEVELS: usize = 65_536;
+
 /// A scalar quantizer with defined boundaries and reconstruction levels.
 #[derive(Debug, Clone)]
 pub struct ScalarQuantizer {
@@ -13,32 +16,44 @@ pub struct ScalarQuantizer {
 
 impl ScalarQuantizer {
     /// Create a uniform quantizer with `n` levels over [lo, hi].
-    pub fn uniform(n: usize, lo: f64, hi: f64) -> Self {
+    pub fn uniform(n: usize, lo: f64, hi: f64) -> Result<Self, String> {
         let step = (hi - lo) / n as f64;
+        if n == 0 || n > MAX_LEVELS || !(step >= 0.0 && step.is_finite() && lo.is_finite()) {
+            return Err(format!("need 1 to {MAX_LEVELS} levels and finite lo <= hi"));
+        }
         let boundaries: Vec<f64> = (0..=n).map(|i| lo + i as f64 * step).collect();
         let levels: Vec<f64> = (0..n).map(|i| lo + (i as f64 + 0.5) * step).collect();
-        Self { boundaries, levels }
+        Self::new(boundaries, levels)
     }
 
-    /// Create a quantizer from explicit boundaries and levels.
-    pub fn new(boundaries: Vec<f64>, levels: Vec<f64>) -> Self {
-        assert_eq!(boundaries.len(), levels.len() + 1);
-        Self { boundaries, levels }
-    }
-
-    /// Quantize a value, returning the level index.
-    pub fn quantize(&self, x: f64) -> usize {
-        for i in 0..self.levels.len() {
-            if x < self.boundaries[i + 1] {
-                return i;
-            }
+    /// Create a quantizer from explicit boundaries and levels. Boundaries must
+    /// not decrease (the end ones may be infinite) and levels must be finite.
+    pub fn new(boundaries: Vec<f64>, levels: Vec<f64>) -> Result<Self, String> {
+        if levels.is_empty()
+            || boundaries.len() != levels.len() + 1
+            || boundaries.iter().any(|b| b.is_nan())
+            || boundaries.windows(2).any(|w| w[0] > w[1])
+            || levels.iter().any(|l| !l.is_finite())
+        {
+            return Err("need n finite levels and n + 1 ordered boundaries".to_string());
         }
-        self.levels.len() - 1
+        Ok(Self { boundaries, levels })
     }
 
-    /// Dequantize a level index back to the reconstruction value.
+    /// Quantize a value, returning the level index. Values beyond the ends go to
+    /// the end levels. `None` for NaN.
+    pub fn quantize(&self, x: f64) -> Option<usize> {
+        if x.is_nan() {
+            return None;
+        }
+        let inner = &self.boundaries[1..self.levels.len()];
+        Some(inner.partition_point(|&b| b <= x))
+    }
+
+    /// Dequantize a level index back to the reconstruction value. NaN if there
+    /// is no such level.
     pub fn dequantize(&self, idx: usize) -> f64 {
-        self.levels[idx]
+        self.levels.get(idx).copied().unwrap_or(f64::NAN)
     }
 
     /// Get the number of quantization levels.
@@ -65,8 +80,8 @@ impl ScalarQuantizer {
     }
 }
 
-/// Quantize a slice of values, returning indices.
-pub fn quantize(data: &[f64], q: &ScalarQuantizer) -> Vec<usize> {
+/// Quantize a slice of values, returning indices. `None` if any value is NaN.
+pub fn quantize(data: &[f64], q: &ScalarQuantizer) -> Option<Vec<usize>> {
     data.iter().map(|&x| q.quantize(x)).collect()
 }
 

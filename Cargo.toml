@@ -1,6 +1,6 @@
 [package]
 name = "rate-distortion"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Rate-distortion theory: R(D) function calculation, distortion measures, Blahut-Arimoto algorithm, and Lloyd-Max quantizer design"
 license = "MIT"
